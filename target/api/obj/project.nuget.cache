@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "UczaL8ukS4o=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\ferje\\projects\\incident-copilot\\target\\api\\Api.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\ferje\\.nuget\\packages\\npgsql\\10.0.4\\npgsql.10.0.4.nupkg.sha512"
+  ],
+  "logs": []
+}
