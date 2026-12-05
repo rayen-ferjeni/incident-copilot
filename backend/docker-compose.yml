@@ -1,0 +1,13 @@
+services:
+  copilot-db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: copilot
+    ports:
+      - "5433:5432"
+    volumes:
+      - copilot-data:/var/lib/postgresql/data
+
+volumes:
+  copilot-data:
