@@ -13,18 +13,19 @@ public record ChangeStatusRequest(IncidentStatus Status);
 public class IncidentsController(IncidentService service) : ControllerBase
 {
     [HttpGet]
-    public IActionResult GetAll() => Ok(service.GetAll());
+    public async Task<IActionResult> GetAll() => Ok(await service.GetAllAsync());
 
     [HttpPost]
-    public IActionResult Create(CreateIncidentRequest request) => Ok(service.Create(request.Title));
+    public async Task<IActionResult> Create(CreateIncidentRequest request) =>
+        Ok(await service.CreateAsync(request.Title));
 
     [HttpPut("{id:guid}/status")]
-    public IActionResult ChangeStatus(Guid id, ChangeStatusRequest request)
+    public async Task<IActionResult> ChangeStatus(Guid id, ChangeStatusRequest request)
     {
-        var incident = service.Get(id);
+        var incident = await service.GetAsync(id);
         if (incident is null) return NotFound();
-        return service.ChangeStatus(incident, request.Status)
+        return await service.ChangeStatusAsync(incident, request.Status)
             ? Ok(incident)
-            : Conflict("Changement d'état interdit");
+            : Conflict("Changement d'etat interdit");
     }
 }

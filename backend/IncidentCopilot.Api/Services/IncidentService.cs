@@ -1,34 +1,34 @@
-using System.Collections.Concurrent;
+using IncidentCopilot.Api.Data;
 using IncidentCopilot.Api.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace IncidentCopilot.Api.Services;
 
-public class IncidentService
+public class IncidentService(AppDbContext db)
 {
-    private readonly ConcurrentDictionary<Guid, Incident> _incidents = new();
+    public Task<List<Incident>> GetAllAsync() =>
+        db.Incidents.OrderByDescending(i => i.CreatedAt).ToListAsync();
 
-    public IEnumerable<Incident> GetAll() => _incidents.Values.OrderByDescending(i => i.CreatedAt);
+    public ValueTask<Incident?> GetAsync(Guid id) => db.Incidents.FindAsync(id);
 
-    public Incident? Get(Guid id) => _incidents.GetValueOrDefault(id);
-
-    public Incident Create(string title)
+    public async Task<Incident> CreateAsync(string title)
     {
         var incident = new Incident { Title = title };
-        _incidents[incident.Id] = incident;
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
         return incident;
     }
 
-    public bool ChangeStatus(Incident incident, IncidentStatus next)
+    public async Task<bool> ChangeStatusAsync(Incident incident, IncidentStatus next)
     {
-        lock (incident)
-        {
-            var allowed = (incident.Status, next) is
-                (IncidentStatus.Open, IncidentStatus.AwaitingApproval) or
-                (IncidentStatus.AwaitingApproval, IncidentStatus.Resolved) or
-                (IncidentStatus.AwaitingApproval, IncidentStatus.Rejected);
+        var allowed = (incident.Status, next) is
+            (IncidentStatus.Open, IncidentStatus.AwaitingApproval) or
+            (IncidentStatus.AwaitingApproval, IncidentStatus.Resolved) or
+            (IncidentStatus.AwaitingApproval, IncidentStatus.Rejected);
+        if (!allowed) return false;
 
-            if (allowed) incident.Status = next;
-            return allowed;
-        }
+        incident.Status = next;
+        try { await db.SaveChangesAsync(); return true; }
+        catch (DbUpdateConcurrencyException) { return false; }
     }
 }
