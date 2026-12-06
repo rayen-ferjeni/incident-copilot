@@ -19,6 +19,22 @@ class State(TypedDict, total=False):
     logs: str
     runbooks: list[str]
     diagnosis: dict
+EXPECTED_STATE = {
+    "db_stop": ("db", "exited"),
+    "db_pause": ("db", "paused"),
+    "api_stop": ("api", "exited"),
+    "nginx_stop": ("nginx", "exited"),
+    "redis_stop": ("redis", "exited"),
+}
+
+
+def contradicts(incident: str, status: str) -> bool:
+    rule = EXPECTED_STATE.get(incident)
+    if rule is None:
+        return False
+    service, state = rule
+    return f"{service}: {state}" not in status
+
 def build_graph(session: ClientSession):
     async def call(name: str, args: dict | None = None) -> str:
         result = await session.call_tool(name, args or {})
@@ -63,7 +79,15 @@ LOGS:
 RUNBOOKS:
 {books}"""
         answer = llm.with_structured_output(Diagnosis, method="json_schema").invoke(prompt)
-        return {"diagnosis": answer.model_dump()}
+        result = answer.model_dump()
+        if contradicts(result["incident"], state["status"]):
+            result["rejected_by_check"] = result["incident"]
+            result["incident"] = next(
+                (n for n in state["runbooks"]
+                 if n in EXPECTED_STATE and not contradicts(n, state["status"])),
+                "unknown")
+            result["evidence"] = "Corrigé : le modèle contredisait l'état réel des services"
+        return {"diagnosis": result}
 
     graph = StateGraph(State)
     graph.add_node("observe", observe)
