@@ -13,6 +13,8 @@ SCENARIOS = {
     "db_stop": (["stop", "db"], ["start", "db"]),
     "db_pause": (["pause", "db"], ["unpause", "db"]),
     "api_stop": (["stop", "api"], ["start", "api"]),
+    "nginx_stop": (["stop", "nginx"], ["start", "nginx"]),
+    "redis_stop": (["stop", "redis"], ["start", "redis"]),
 }
 
 
@@ -27,7 +29,7 @@ def health():
     except urllib.error.HTTPError as e:
         return e.code
     except OSError:
-        return 0  # aucune réponse
+        return 0  
 
 
 def wait_healthy(seconds=60):

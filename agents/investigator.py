@@ -3,22 +3,20 @@ import os
 import sys
 from pathlib import Path
 from typing import Literal, TypedDict
+
 from langchain_ollama import ChatOllama
 from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from pydantic import BaseModel, Field
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "rag"))
 from hybrid import hybrid_search  
-from ingest import KNOWLEDGE
+from ingest import KNOWLEDGE  
+
 llm = ChatOllama(model="qwen2.5:3b", temperature=0, num_ctx=8192)
-class State(TypedDict, total=False):
-    status: str
-    health: str
-    logs: str
-    runbooks: list[str]
-    diagnosis: dict
+
 EXPECTED_STATE = {
     "db_stop": ("db", "exited"),
     "db_pause": ("db", "paused"),
@@ -35,6 +33,19 @@ def contradicts(incident: str, status: str) -> bool:
     service, state = rule
     return f"{service}: {state}" not in status
 
+
+def confirmed_incidents(status: str) -> list[str]:
+    return [n for n in EXPECTED_STATE if not contradicts(n, status)]
+
+
+class State(TypedDict, total=False):
+    status: str
+    health: str
+    logs: str
+    runbooks: list[str]
+    diagnosis: dict
+
+
 def build_graph(session: ClientSession):
     async def call(name: str, args: dict | None = None) -> str:
         result = await session.call_tool(name, args or {})
@@ -47,15 +58,19 @@ def build_graph(session: ClientSession):
             logs += f"\n## {service}\n{text[-900:]}"
         return {"status": await call("service_status"),
                 "health": await call("check_health"), "logs": logs}
+
     def route(state: State):
         healthy = (state["status"].count("running") == 4
                    and state["health"].count("200") == 2)
         return END if healthy else "retrieve"
+
     def retrieve(state: State):
         errors = [line for line in state["logs"].splitlines()
                   if any(w in line.lower() for w in ("error", "fail", "fatal"))]
         query = " ".join([state["status"], state["health"], *errors[-5:]])
-        return {"runbooks": hybrid_search(query)}
+        confirmed = confirmed_incidents(state["status"])
+        return {"runbooks": list(dict.fromkeys(confirmed + hybrid_search(query)))}
+
     def diagnose(state: State):
         names = tuple(state["runbooks"]) + ("unknown",)
 
@@ -79,14 +94,15 @@ LOGS:
 RUNBOOKS:
 {books}"""
         answer = llm.with_structured_output(Diagnosis, method="json_schema").invoke(prompt)
+
         result = answer.model_dump()
-        if contradicts(result["incident"], state["status"]):
-            result["rejected_by_check"] = result["incident"]
-            result["incident"] = next(
-                (n for n in state["runbooks"]
-                 if n in EXPECTED_STATE and not contradicts(n, state["status"])),
-                "unknown")
-            result["evidence"] = "Corrigé : le modèle contredisait l'état réel des services"
+        confirmed = confirmed_incidents(state["status"])
+        incident = result["incident"]
+        bad = (confirmed and incident not in confirmed) or contradicts(incident, state["status"])
+        if bad:
+            result["rejected_by_check"] = incident
+            result["incident"] = confirmed[0] if confirmed else "unknown"
+            result["evidence"] = "Corrigé : décision basée sur l'état réel des services"
         return {"diagnosis": result}
 
     graph = StateGraph(State)
@@ -98,6 +114,8 @@ RUNBOOKS:
     graph.add_edge("retrieve", "diagnose")
     graph.add_edge("diagnose", END)
     return graph.compile()
+
+
 async def main():
     params = StdioServerParameters(
         command=sys.executable, args=[str(ROOT / "mcp_server" / "server.py")],
