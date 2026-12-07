@@ -37,6 +37,9 @@ namespace IncidentCopilot.Api.Migrations
                     b.Property<string>("Evidence")
                         .HasColumnType("text");
 
+                    b.Property<string>("InvestigationId")
+                        .HasColumnType("text");
+
                     b.Property<string>("Result")
                         .HasColumnType("text");
 

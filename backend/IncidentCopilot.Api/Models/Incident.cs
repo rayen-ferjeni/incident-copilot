@@ -13,6 +13,7 @@ public class Incident
     public string? Diagnosis { get; init; }
     public string? Evidence { get; init; }
     public string? Result { get; set; }
+    public string? InvestigationId { get; init; }
 
     [JsonIgnore]
     public uint Version { get; set; }

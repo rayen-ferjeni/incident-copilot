@@ -11,9 +11,14 @@ public class IncidentService(AppDbContext db)
 
     public ValueTask<Incident?> GetAsync(Guid id) => db.Incidents.FindAsync(id);
 
-    public async Task<Incident> CreateAsync(string title, string? diagnosis, string? evidence)
+    public async Task<Incident> CreateAsync(
+        string title, string? diagnosis, string? evidence, string? investigationId = null)
     {
-        var incident = new Incident { Title = title, Diagnosis = diagnosis, Evidence = evidence };
+        var incident = new Incident
+        {
+            Title = title, Diagnosis = diagnosis, Evidence = evidence,
+            InvestigationId = investigationId
+        };
         db.Incidents.Add(incident);
         await db.SaveChangesAsync();
         return incident;
