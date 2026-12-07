@@ -10,6 +10,9 @@ public class Incident
     public required string Title { get; init; }
     public IncidentStatus Status { get; set; } = IncidentStatus.Open;
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public string? Diagnosis { get; init; }
+    public string? Evidence { get; init; }
+    public string? Result { get; set; }
 
     [JsonIgnore]
     public uint Version { get; set; }

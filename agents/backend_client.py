@@ -13,10 +13,15 @@ def _send(method: str, path: str, body: dict | None = None):
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read())
 
+def create_incident(title, diagnosis=None, evidence=None):
+    body = {
+        "title": title[:200],
+        "diagnosis": diagnosis,
+        "evidence": evidence[:1000] if evidence else None,
+    }
+    return _send("POST", "/api/incidents", body)["id"]
 
-def create_incident(title: str) -> str:
-    return _send("POST", "/api/incidents", {"title": title[:200]})["id"]
 
-
-def set_status(incident_id: str, status: str) -> None:
-    _send("PUT", f"/api/incidents/{incident_id}/status", {"status": status})
+def set_status(incident_id, status, result=None):
+    body = {"status": status, "result": result[:1000] if result else None}
+    _send("PUT", f"/api/incidents/{incident_id}/status", body)

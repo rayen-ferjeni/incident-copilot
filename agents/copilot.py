@@ -115,7 +115,8 @@ async def main():
                 print("Action   :", request["action"])
 
                 incident_id = record(backend.create_incident,
-                                     f"{request['incident']} : {request['evidence']}")
+                                    f"Incident {request['incident']}",
+                                     request["incident"], request["evidence"])
                 if incident_id:
                     record(backend.set_status, incident_id, "AwaitingApproval")
 
@@ -125,15 +126,16 @@ async def main():
 
                 if incident_id:
                     if not approved:
-                        record(backend.set_status, incident_id, "Rejected")
+                        record(backend.set_status, incident_id, "Rejected", state["result"])
                     elif state["result"].startswith("Réparé et vérifié"):
-                        record(backend.set_status, incident_id, "Resolved")
+                        record(backend.set_status, incident_id, "Resolved", state["result"])
                     else:
                         print("⚠️  L'incident reste en AwaitingApproval : le système n'est pas rétabli.")
             elif state.get("diagnosis"):
                 diagnosis = state["diagnosis"]
                 record(backend.create_incident,
-                       f"{diagnosis['incident']} : {diagnosis['evidence']}")
+                       f"Incident {diagnosis['incident']}",
+                       diagnosis["incident"], diagnosis["evidence"])
 
             print("\n" + state.get("result", "Tout va bien"))
 

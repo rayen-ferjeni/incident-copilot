@@ -12,12 +12,12 @@ from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "rag"))
-from hybrid import hybrid_search  # noqa: E402
-from ingest import KNOWLEDGE  # noqa: E402
+from hybrid import hybrid_search  
+from ingest import KNOWLEDGE  
 
 llm = ChatOllama(model="qwen2.5:3b", temperature=0, num_ctx=8192)
 
-# Preuves dures : un incident n'est possible que si cet état est observé.
+
 EXPECTED_STATE = {
     "db_stop": ("db", "exited"),
     "db_pause": ("db", "paused"),
