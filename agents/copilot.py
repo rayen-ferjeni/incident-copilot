@@ -11,6 +11,7 @@ from langgraph.types import Command, interrupt
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+import backend_client as backend
 from investigator import EXPECTED_STATE
 from investigator import build_graph as build_investigator
 
@@ -83,6 +84,15 @@ def build_graph(session: ClientSession):
     return graph.compile(checkpointer=InMemorySaver())
 
 
+def record(action, *args):
+    """Enregistre dans l'API .NET. Si elle est arrêtée, la réparation continue quand même."""
+    try:
+        return action(*args)
+    except (OSError, ValueError) as error:
+        print(f"⚠️  API .NET indisponible, rien n'est enregistré ({error})")
+        return None
+
+
 async def main():
     params = StdioServerParameters(
         command=sys.executable, args=[str(ROOT / "mcp_server" / "server.py")],
@@ -95,14 +105,35 @@ async def main():
 
             state = await graph.ainvoke({}, config)
             snapshot = await graph.aget_state(config)
+            incident_id = None
+
             if snapshot.next:
                 request = snapshot.tasks[0].interrupts[0].value
                 print("\n=== DEMANDE D'APPROBATION ===")
                 print("Incident :", request["incident"])
                 print("Preuves  :", request["evidence"])
                 print("Action   :", request["action"])
+
+                incident_id = record(backend.create_incident,
+                                     f"{request['incident']} : {request['evidence']}")
+                if incident_id:
+                    record(backend.set_status, incident_id, "AwaitingApproval")
+
                 answer = await asyncio.to_thread(input, "Approuver ? (oui/non) : ")
-                state = await graph.ainvoke(Command(resume=answer.strip().lower() == "oui"), config)
+                approved = answer.strip().lower() == "oui"
+                state = await graph.ainvoke(Command(resume=approved), config)
+
+                if incident_id:
+                    if not approved:
+                        record(backend.set_status, incident_id, "Rejected")
+                    elif state["result"].startswith("Réparé et vérifié"):
+                        record(backend.set_status, incident_id, "Resolved")
+                    else:
+                        print("⚠️  L'incident reste en AwaitingApproval : le système n'est pas rétabli.")
+            elif state.get("diagnosis"):
+                diagnosis = state["diagnosis"]
+                record(backend.create_incident,
+                       f"{diagnosis['incident']} : {diagnosis['evidence']}")
 
             print("\n" + state.get("result", "Tout va bien"))
 

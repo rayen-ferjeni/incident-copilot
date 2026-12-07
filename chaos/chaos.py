@@ -8,7 +8,6 @@ from pathlib import Path
 TARGET = Path(__file__).resolve().parent.parent / "target"
 URL = "http://localhost:8091/health"
 
-# nom de la panne : (commande qui casse, commande qui répare)
 SCENARIOS = {
     "db_stop": (["stop", "db"], ["start", "db"]),
     "db_pause": (["pause", "db"], ["unpause", "db"]),

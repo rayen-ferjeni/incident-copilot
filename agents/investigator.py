@@ -12,11 +12,12 @@ from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "rag"))
-from hybrid import hybrid_search  
-from ingest import KNOWLEDGE  
+from hybrid import hybrid_search  # noqa: E402
+from ingest import KNOWLEDGE  # noqa: E402
 
 llm = ChatOllama(model="qwen2.5:3b", temperature=0, num_ctx=8192)
 
+# Preuves dures : un incident n'est possible que si cet état est observé.
 EXPECTED_STATE = {
     "db_stop": ("db", "exited"),
     "db_pause": ("db", "paused"),
@@ -101,8 +102,13 @@ RUNBOOKS:
         bad = (confirmed and incident not in confirmed) or contradicts(incident, state["status"])
         if bad:
             result["rejected_by_check"] = incident
-            result["incident"] = confirmed[0] if confirmed else "unknown"
-            result["evidence"] = "Corrigé : décision basée sur l'état réel des services"
+            chosen = confirmed[0] if confirmed else "unknown"
+            result["incident"] = chosen
+            if chosen in EXPECTED_STATE:
+                service, observed = EXPECTED_STATE[chosen]
+                result["evidence"] = f"Le service {service} est « {observed} » (état observé)."
+            else:
+                result["evidence"] = "Aucune preuve suffisante dans l'état des services."
         return {"diagnosis": result}
 
     graph = StateGraph(State)
