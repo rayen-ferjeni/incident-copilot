@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace IncidentCopilot.Api.Models;
 
-public enum IncidentStatus { Open, AwaitingApproval, Resolved, Rejected }
+public enum IncidentStatus { Open, AwaitingApproval, Resolved, Rejected, Failed }
 
 public class Incident
 {

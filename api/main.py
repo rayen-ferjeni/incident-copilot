@@ -43,13 +43,14 @@ async def view(thread_id: str, values: dict):
         request = snapshot.tasks[0].interrupts[0].value
         return {"id": thread_id, "status": "awaiting_approval",
                 "diagnosis": request["incident"], "evidence": request["evidence"],
-                "action": request["action"], "result": None}
+                "action": request["action"], "result": None, "repaired": False}
     diagnosis = values.get("diagnosis")
     return {"id": thread_id,
             "status": "healthy" if diagnosis is None else "done",
             "diagnosis": diagnosis["incident"] if diagnosis else None,
             "evidence": diagnosis["evidence"] if diagnosis else None,
-            "action": None, "result": values.get("result")}
+            "action": None, "result": values.get("result"),
+            "repaired": bool(values.get("repaired"))}
 
 
 @app.post("/investigations")

@@ -1,7 +1,5 @@
 import sys
-
 import psycopg
-
 from ingest import DB, embeddings
 
 

@@ -26,6 +26,7 @@ class State(TypedDict, total=False):
     diagnosis: dict
     approved: bool
     result: str
+    repaired: bool
 
 
 def is_healthy(status: str, health: str) -> bool:
@@ -59,9 +60,9 @@ def build_graph(session: ClientSession):
             status = await call("service_status")
             health = await call("check_health")
             if is_healthy(status, health):
-                return {"result": f"Réparé et vérifié. {output}"}
+                return {"result": f"Réparé et vérifié. {output}", "repaired": True}
             await asyncio.sleep(2)
-        return {"result": f"{output} MAIS le système n'est pas rétabli : intervention humaine requise"}
+        return {"result": f"{output} MAIS le système n'est pas rétabli : intervention humaine requise", "repaired": False}
 
     def manual(state: State):
         return {"result": "Aucune réparation automatique prévue : intervention humaine requise"}

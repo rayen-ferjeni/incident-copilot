@@ -29,7 +29,8 @@ public class IncidentService(AppDbContext db)
         var allowed = (incident.Status, next) is
             (IncidentStatus.Open, IncidentStatus.AwaitingApproval) or
             (IncidentStatus.AwaitingApproval, IncidentStatus.Resolved) or
-            (IncidentStatus.AwaitingApproval, IncidentStatus.Rejected);
+            (IncidentStatus.AwaitingApproval, IncidentStatus.Rejected) or
+            (IncidentStatus.AwaitingApproval, IncidentStatus.Failed);
         if (!allowed) return false;
 
         incident.Status = next;
