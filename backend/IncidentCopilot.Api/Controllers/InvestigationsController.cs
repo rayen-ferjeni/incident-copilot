@@ -38,8 +38,14 @@ public class InvestigationsController(BrainClient brain, IncidentService inciden
 
         BrainResponse result;
         try { result = await brain.DecideAsync(incident.InvestigationId, request.Approved); }
-        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
-        { return Conflict("L'enquête n'est plus en attente côté cerveau (il a peut-être redémarré)"); }
+                catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+        {
+            // Le cerveau ne connaît plus cette enquête : l'incident ne pourra jamais être décidé.
+            // On le règle ici au lieu de le laisser « en attente » pour toujours.
+            await incidents.ChangeStatusAsync(incident, IncidentStatus.Failed,
+                "Enquête introuvable ou déjà traitée côté cerveau (redémarrage probable). Aucune réparation n'a été faite par ce clic.");
+            return Ok(incident);
+        }
         catch (HttpRequestException) { return StatusCode(502, "Le cerveau est injoignable"); }
         catch (TaskCanceledException) { return StatusCode(504, "Le cerveau met trop de temps à répondre"); }
 
