@@ -73,13 +73,15 @@
     </thead>
     <tbody>
       @for (i of visible(); track i.id) {
-        <tr>
+          <tr class="clickable" [class.selected]="selectedId() === i.id" (click)="openDetail(i)">
           <td>
             <span class="status" [attr.data-status]="i.status">
               <span class="dot"></span>{{ label(i.status) }}
             </span>
           </td>
-          <td class="title">{{ i.title }}</td>
+          <td class="title">
+            <button class="link" (click)="openDetail(i)">{{ i.title }}</button>
+          </td>
           <td class="when" [title]="i.createdAt | date: 'dd/MM/yyyy HH:mm:ss'">{{ ago(i.createdAt) }}</td>
           <td>{{ i.evidence }}</td>
           <td>{{ i.result }}</td>
@@ -98,3 +100,52 @@
     </tbody>
   </table>
 </div>
+@if (selected(); as s) {
+  <div class="scrim" (click)="closeDetail()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <header class="drawer-head">
+      <div>
+        <h2 id="drawer-title">{{ s.title }}</h2>
+        <span class="status" [attr.data-status]="s.status">
+          <span class="dot"></span>{{ label(s.status) }}
+        </span>
+      </div>
+      <button class="close" (click)="closeDetail()" aria-label="Fermer le détail">×</button>
+    </header>
+
+    <dl>
+      <dt>Détecté</dt>
+      <dd>{{ s.createdAt | date: 'dd/MM/yyyy HH:mm:ss' }} ({{ ago(s.createdAt) }})</dd>
+
+      <dt>Diagnostic</dt>
+      <dd>{{ s.diagnosis ?? 'Aucun diagnostic' }}</dd>
+
+      <dt>Preuve</dt>
+      <dd>{{ s.evidence ?? 'Aucune preuve enregistrée' }}</dd>
+
+      @if (preview(s); as cmd) {
+        <dt>{{ commandLabel(s.status) }}</dt>
+        <dd><code>{{ cmd }}</code></dd>
+      }
+
+      <dt>Résultat</dt>
+      <dd>{{ s.result ?? 'Pas encore de résultat' }}</dd>
+
+      <dt>Identifiants</dt>
+      <dd class="ids">Incident : {{ s.id }}<br />Enquête : {{ s.investigationId ?? 'aucune' }}</dd>
+    </dl>
+
+    @if (s.status === 'AwaitingApproval') {
+      <div class="drawer-actions">
+        @if (busy() === s.id) {
+          <span role="status">Réparation en cours…</span>
+        } @else {
+          <button class="btn primary" (click)="decide(s, true)" [disabled]="busy() !== null">
+            Approuver la réparation
+          </button>
+          <button class="btn" (click)="decide(s, false)" [disabled]="busy() !== null">Refuser</button>
+        }
+      </div>
+    }
+  </aside>
+}

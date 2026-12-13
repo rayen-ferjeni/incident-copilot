@@ -23,7 +23,9 @@ const LABELS: Record<IncidentStatus, string> = {
   imports: [DatePipe],
   templateUrl: './app.html',
   styleUrl: './app.css',
+  host: { '(document:keydown.escape)': 'closeDetail()' },
 })
+
 export class App {
   private service = inject(IncidentService);
   private timer?: ReturnType<typeof setTimeout>;
@@ -57,6 +59,26 @@ export class App {
   visible = computed(() =>
     this.filter() === 'all' ? this.incidents() : this.incidents().filter(i => i.status === this.filter())
   );
+    selectedId = signal<string | null>(null);
+  // Calculé depuis la liste : le panneau reste à jour quand la liste se rafraîchit.
+  selected = computed(() => this.incidents().find(i => i.id === this.selectedId()) ?? null);
+
+  openDetail(incident: Incident) {
+    this.selectedId.set(incident.id);
+  }
+
+  closeDetail() {
+    this.selectedId.set(null);
+  }
+
+  commandLabel(status: IncidentStatus): string {
+    switch (status) {
+      case 'AwaitingApproval': return 'Commande qui sera exécutée si tu approuves';
+      case 'Resolved':         return 'Commande exécutée';
+      case 'Rejected':         return 'Commande proposée (refusée, non exécutée)';
+      default:                 return 'Commande proposée';
+    }
+  }
 
   constructor() {
     this.load();
