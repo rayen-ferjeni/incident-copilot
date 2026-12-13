@@ -1,100 +1,104 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Incident } from './incident';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { interval } from 'rxjs';
+import { FIX_PREVIEW } from './fixes';
+import { Incident, IncidentStatus } from './incident';
 import { IncidentService } from './incident.service';
+
+type Banner = { text: string; kind: 'ok' | 'warn' | 'bad' };
+type FilterKey = 'all' | IncidentStatus;
+
+const LABELS: Record<IncidentStatus, string> = {
+  Open: 'Ouvert',
+  AwaitingApproval: 'À décider',
+  Resolved: 'Résolu',
+  Rejected: 'Refusé',
+  Failed: 'Échec',
+};
 
 @Component({
   selector: 'app-root',
   imports: [DatePipe],
-  template: `
-    <header>
-      <h1>Incident Copilot</h1>
-      <div class="actions">
-        <button (click)="load()" [disabled]="busy() !== null">Actualiser</button>
-        <button class="primary" (click)="investigate()" [disabled]="busy() !== null">
-          {{ busy() === 'investigate' ? 'Enquête en cours…' : 'Lancer une enquête' }}
-        </button>
-      </div>
-    </header>
-
-    @if (busy() === 'investigate') {
-      <p class="info">Le copilote observe les services et réfléchit (jusqu'à 1 minute)…</p>
-    }
-    @if (info()) { <p class="info">{{ info() }}</p> }
-    @if (error()) { <p class="error">{{ error() }}</p> }
-    @if (pending() > 0) {
-      <p class="warn">{{ pending() }} incident(s) attendent ta décision.</p>
-    }
-
-    <table>
-      <thead>
-        <tr>
-          <th>Date</th><th>Incident</th><th>Statut</th><th>Preuves</th><th>Résultat</th><th>Décision</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (i of incidents(); track i.id) {
-          <tr>
-            <td>{{ i.createdAt | date: 'dd/MM HH:mm' }}</td>
-            <td>{{ i.title }}</td>
-            <td><span [class]="'badge ' + i.status">{{ i.status }}</span></td>
-            <td>{{ i.evidence }}</td>
-            <td>{{ i.result }}</td>
-            <td>
-              @if (i.status === 'AwaitingApproval') {
-                @if (busy() === i.id) {
-                  <span>Réparation en cours…</span>
-                } @else {
-                  <button class="ok" (click)="decide(i, true)" [disabled]="busy() !== null">Approuver</button>
-                  <button class="no" (click)="decide(i, false)" [disabled]="busy() !== null">Refuser</button>
-                }
-              }
-            </td>
-          </tr>
-        } @empty {
-          <tr><td colspan="6">Aucun incident</td></tr>
-        }
-      </tbody>
-    </table>
-  `,
-  styles: `
-    :host { display: block; max-width: 1100px; margin: 2rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }
-    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
-    .actions { display: flex; gap: .5rem; }
-    button { padding: .4rem .8rem; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; }
-    button:disabled { opacity: .5; cursor: not-allowed; }
-    .primary { background: #0f766e; color: #fff; border-color: #0f766e; }
-    .ok { background: #c8f0cf; border-color: #7bc98a; }
-    .no { background: #f6d0d0; border-color: #d98b8b; }
-    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-    th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid #ddd; vertical-align: top; }
-    .info { color: #0f5132; } .warn { color: #8a5a00; font-weight: 600; } .error { color: #b00020; }
-    .badge { padding: .15rem .5rem; border-radius: 999px; font-size: .8rem; background: #eee; }
-    .AwaitingApproval { background: #ffe9a8; } .Resolved { background: #c8f0cf; }
-    .Rejected { background: #ddd; } .Failed { background: #f6b8b8; }
-  `,
+  templateUrl: './app.html',
+  styleUrl: './app.css',
 })
 export class App {
   private service = inject(IncidentService);
+  private timer?: ReturnType<typeof setTimeout>;
+
+  readonly filters: { key: FilterKey; label: string }[] = [
+    { key: 'all', label: 'Tous' },
+    { key: 'AwaitingApproval', label: 'À décider' },
+    { key: 'Resolved', label: 'Résolus' },
+    { key: 'Rejected', label: 'Refusés' },
+    { key: 'Failed', label: 'Échecs' },
+  ];
 
   incidents = signal<Incident[]>([]);
   busy = signal<string | null>(null);   // null = libre ; 'investigate' ou l'id de l'incident en cours
-  info = signal('');
-  error = signal('');
-  pending = computed(() => this.incidents().filter(i => i.status === 'AwaitingApproval').length);
+  banner = signal<Banner | null>(null);
+  offline = signal(false);
+  filter = signal<FilterKey>('all');
+  now = signal(Date.now());             // fait avancer les « il y a … min »
+  lastSync = signal<Date | null>(null);
+
+  pendingList = computed(() => this.incidents().filter(i => i.status === 'AwaitingApproval'));
+
+  counts = computed(() => {
+    const c: Record<string, number> = {
+      all: this.incidents().length, Open: 0, AwaitingApproval: 0, Resolved: 0, Rejected: 0, Failed: 0,
+    };
+    for (const i of this.incidents()) c[i.status]++;
+    return c;
+  });
+
+  visible = computed(() =>
+    this.filter() === 'all' ? this.incidents() : this.incidents().filter(i => i.status === this.filter())
+  );
 
   constructor() {
     this.load();
+    // Toutes les 5 s : horloge + rafraîchissement silencieux (sauf pendant une action).
+    interval(5000)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        this.now.set(Date.now());
+        if (this.busy() === null) this.load(true);
+      });
   }
 
-  load() {
-    this.error.set('');
+  label(status: IncidentStatus) {
+    return LABELS[status];
+  }
+
+  preview(incident: Incident): string | undefined {
+    return incident.diagnosis ? FIX_PREVIEW[incident.diagnosis] : undefined;
+  }
+
+  ago(iso: string): string {
+    const seconds = Math.max(0, Math.round((this.now() - new Date(iso).getTime()) / 1000));
+    if (seconds < 60) return 'à l\'instant';
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `il y a ${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `il y a ${hours} h`;
+    return `il y a ${Math.floor(hours / 24)} j`;
+  }
+
+  // silent = true : rafraîchissement automatique (pas de message d'erreur, on note juste « hors ligne »)
+  load(silent = false) {
     this.service.getAll().subscribe({
-      next: list => this.incidents.set(
-        [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))   // les plus récents d'abord
-      ),
-      error: e => this.error.set(this.explain(e)),
+      next: list => {
+        this.offline.set(false);
+        this.lastSync.set(new Date());
+        this.incidents.set([...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+      },
+      error: e => {
+        if (silent) this.offline.set(true);
+        else this.show(this.explain(e), 'bad');
+      },
     });
   }
 
@@ -103,7 +107,8 @@ export class App {
     this.service.investigate().subscribe({
       next: inc => {
         this.busy.set(null);
-        this.info.set(inc?.id ? `Incident créé : ${inc.title}` : 'Aucune panne détectée : tout va bien.');
+        if (inc?.id) this.show(`Incident détecté : ${inc.title}. Il attend ta décision.`, 'warn');
+        else this.show('Aucune panne détectée. Tous les services répondent.', 'ok');
         this.load();
       },
       error: e => this.fail(e),
@@ -115,7 +120,9 @@ export class App {
     this.service.decide(incident.id, approved).subscribe({
       next: result => {
         this.busy.set(null);
-        this.info.set(`Incident « ${result.title} » : ${result.status}`);
+        if (result.status === 'Resolved') this.show('Réparation approuvée et vérifiée : incident résolu.', 'ok');
+        else if (result.status === 'Rejected') this.show('Réparation refusée. Rien n\'a été modifié.', 'warn');
+        else this.show('L\'incident est passé en échec. Lis la colonne Résultat pour comprendre pourquoi.', 'bad');
         this.load();
       },
       error: e => this.fail(e),
@@ -124,23 +131,29 @@ export class App {
 
   private start(what: string) {
     this.busy.set(what);
-    this.info.set('');
-    this.error.set('');
+    this.banner.set(null);
   }
 
   private fail(e: HttpErrorResponse) {
     this.busy.set(null);
-    this.error.set(this.explain(e));
-    this.load();   // l'état réel a peut-être changé : on le relit
+    this.show(this.explain(e), 'bad');
+    this.load(true);   // l'état réel a peut-être changé : on le relit
+  }
+
+  // Vert et orange disparaissent seuls après 8 s ; le rouge reste jusqu'à fermeture.
+  private show(text: string, kind: Banner['kind']) {
+    clearTimeout(this.timer);
+    this.banner.set({ text, kind });
+    if (kind !== 'bad') this.timer = setTimeout(() => this.banner.set(null), 8000);
   }
 
   private explain(e: HttpErrorResponse): string {
     switch (e.status) {
-      case 0:   return 'API .NET inaccessible : vérifie qu\'elle tourne sur le port 5080.';
-      case 409: return 'Action impossible : incident déjà traité, ou enquête perdue (cerveau redémarré).';
-      case 502: return 'Le cerveau Python a renvoyé une erreur.';
-      case 504: return 'Le cerveau Python a mis trop de temps à répondre.';
-      default:  return `Erreur ${e.status}.`;
+      case 0:   return 'L\'API .NET ne répond pas. Vérifie qu\'elle tourne sur le port 5080.';
+      case 409: return 'Cet incident a déjà été traité.';
+      case 502: return 'Le cerveau Python a renvoyé une erreur. Regarde sa fenêtre pour le détail.';
+      case 504: return 'Le cerveau Python met trop de temps à répondre. Réessaie dans un instant.';
+      default:  return `Erreur inattendue (code ${e.status}).`;
     }
   }
 }
